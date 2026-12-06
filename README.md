@@ -2,105 +2,105 @@
 
 <p align="center"><img src="docs/banner.svg" alt="see-nama: two eggs watching a TV" width="640"></p>
 
-A native Android TV client for 30nama with a Netflix-style UI. It replaces the
-official React Native "30TV" app (v3.2.3) and talks to the same backend.
+see-nama is an unofficial Android TV app for watching 30nama's films and series, plus Iranian
+(Farsi) films, series and live TV channels from Farsihub, all in one Netflix-style interface made
+for the remote. You need a 30nama account for 30nama titles; the Farsi section is free. It is not
+affiliated with or endorsed by 30nama or Farsihub.
 
-> **Unofficial.** This project is not affiliated with or endorsed by 30nama. It needs a 30nama
-> account to use.
+---
 
-## Build & install
+## For AI agents
 
-First add the backend's platform key (the `c-api-key` header the official Android TV app sends)
-to `local.properties`, which is git-ignored. You can also set the `NAMA_API_KEY` environment variable instead:
+Read this section before changing anything. It is the working guide for this repo.
 
-```properties
-namaApiKey=<platform key>
-```
+### What this is
 
-```sh
-./gradlew :app:assembleRelease          # app/build/outputs/apk/release/app-release.apk (~3 MB)
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
+- A native Android TV client: Kotlin, Jetpack Compose for TV (`androidx.tv:tv-material`),
+  Media3/ExoPlayer (HLS), Coil 3, OkHttp and kotlinx.serialization. No React Native, WebView or
+  JW Player.
+- Package `com.seenama.tv`, single module `:app`, minSdk 23, targetSdk 35, JDK 17.
+- Two content sources share one UI:
+  - **30nama:** a private JSON API, reverse-engineered from the official 30TV Android TV app
+    (v3.2.3). Specs are in `docs/spec-auth.md`, `docs/spec-browse.md` and `docs/spec-player.md`.
+  - **Farsihub:** a public WordPress site. The catalog comes from its REST API; seasons, episodes,
+    video links and live channels are scraped from HTML (`data/Farsi.kt`).
+- The main target device is a weak Chromecast with Google TV (HD). Performance and D-pad focus
+  behaviour matter more than anything else in the UI.
 
-The release build is minified with R8. To sign it with your own key, create a `keystore.properties`
-in the project root (it is git-ignored):
-
-```properties
-storeFile=keystore/your-release.jks
-storePassword=...
-keyAlias=...
-keyPassword=...
-```
-
-Without that file the release build falls back to the debug key, so it still builds and installs.
-
-## Third-party assets
-
-The Vazirmatn font (`app/src/main/res/font/`) is licensed under the SIL Open Font License 1.1.
-See `third_party/vazirmatn-OFL.txt`.
-
-**Debug demo mode.** Debug builds can serve fake data, which is handy for UI work without an
-account or network:
+### Build and run
 
 ```sh
+./gradlew :app:assembleDebug            # debug build (has the test hooks below)
+./gradlew :app:assembleRelease          # R8-minified release → app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:installDebug
-adb shell am start -n com.seenama.tv/.MainActivity --ez demo true
 ```
 
-## Stack
+Local, git-ignored configuration (never commit these or print their values):
 
-Kotlin, Jetpack Compose for TV (`androidx.tv:tv-material`), Media3/ExoPlayer (HLS), Coil 3 and OkHttp.
-There is no React Native, WebView or JW Player.
+| File | Holds |
+|---|---|
+| `local.properties` | `sdk.dir` and `namaApiKey`, the 30nama platform key sent as the `c-api-key` header. Or set the `NAMA_API_KEY` env var. Without it the build succeeds but 30nama requests are rejected. |
+| `keystore.properties` + `keystore/*.jks` | Release signing (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without it, release builds fall back to the debug key. |
+
+The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
+
+### Code map (`app/src/main/java/com/seenama/tv/`)
 
 | Path | What |
 |---|---|
-| `data/Api.kt` | `POST {endpoint}/action/{name}`, form-encoded. Mirror discovery works like the original: test the stored host, then race `endpoint`, the R2 list and the ArvanCloud list, then race `test` across the mirrors. |
-| `data/Repository.kt` | All actions plus in-memory caches (details, pages, short-lived stream links). |
-| `data/Models.kt` | Defensive JSON mapping. The backend mixes types, so models aren't strict serializers. |
-| `ui/home` | Billboard plus rows. The focused card stays anchored, rows above fade, and the backdrop follows focus. |
-| `ui/details` | Header, Play/Resume, My List, Favorite, Notify, the season/episode picker and cast. |
-| `ui/search` | On-screen keyboard with debounced as-you-type search. |
-| `ui/browse`, `ui/mylist` | Categories and genres; archive grids with sort options; the watchlist/favorites/notify lists. |
-| `player/` | ExoPlayer, scrubbing, skip intro/recap, next-episode countdown, the audio & subtitles panel, quality, progress reporting and the VAST pre-roll. |
+| `App.kt` | Application object and the manual DI container: lazy singletons for `http`, `prefs`, `connection`, `apiCache`, `api`, `discovery`, `farsi`, `repo`, and so on. Reach them with `context.app`. |
+| `MainActivity.kt` | Entry point. In debug builds it also reads the test-hook intent extras. |
+| `data/Api.kt` | 30nama transport: `POST {endpoint}/action/{name}`, form-encoded, `{success, result}` envelope, retries, and mirror discovery (stored host → `endpoint` action, R2 list and ArvanCloud list raced → `test` raced across hosts). |
+| `data/Repository.kt` | Every 30nama action plus in-memory caches. Routes Farsi ids to `FarsiCatalog`. |
+| `data/Farsi.kt` | `FarsiCatalog`: domain discovery (the site moves often), WordPress REST catalog, HTML scraping, live channels. Farsi titles use offset ids (`FarsiIds`, ≥ 8 000 000 000) so the rest of the app treats them like 30nama titles. |
+| `data/Models.kt`, `data/JsonExt.kt` | Defensive JSON mapping. The backend mixes types (PHP sparse arrays come back as objects), so use the lenient accessors, not strict serializers. |
+| `data/ApiCache.kt` | Disk cache with TTLs, keyed per account. Gives instant cold starts from the last home screen. |
+| `data/Discovery.kt` | Extra metadata from TVmaze, Wikipedia/Wikidata, and Variety/Deadline/IndieWire RSS. Keyless, cached, and failures are silent. |
+| `data/ConnectionMonitor.kt`, `data/ServiceHosts.kt` | Online/offline state, server health and latency; the 30nama domains (API, mirrors, CDNs) that get the browser user agent. |
+| `data/Prefs.kt` | SharedPreferences (`seenama`): session, endpoint, settings. |
+| `player/` | ExoPlayer setup, playback recovery, quality fallback, skip intro/recap, next-episode countdown, subtitles (`.srt`/VTT), progress reporting (`observer`), VAST pre-roll. |
+| `ui/AppNav.kt` | Routes: `splash`, `login`, `main`, `details/{id}`, `archive/{slug}/{name}`, `player/{id}/{free}?file=`, `live/{channelId}`. |
+| `ui/main/MainScreen.kt` | Side rail with the tabs Search, Home, TV Shows, Movies, Farsi, Live TV, Categories, My List, News, Notifications, Settings. |
+| `ui/home`, `ui/details`, `ui/search`, `ui/browse`, `ui/mylist`, `ui/live`, `ui/news`, `ui/notifications`, `ui/settings`, `ui/login` | One package per screen. |
+| `ui/components/` | Shared cards, focus helpers (`Focus.kt`), paged grids, QR codes, and `External.kt` for opening YouTube links. |
+| `app/src/debug/.../DevHooks.kt` | Fake backend for demo mode. `app/src/release/.../DevHooks.kt` is a no-op stub; keep the two signatures in sync. |
 
-## Features beyond the original app
+### Backend facts that are easy to get wrong
 
-| Area | What it does |
-|---|---|
-| **Instant start** | The last home screen is cached on disk, so a cold start shows it in about 0.5 s (release build) and refreshes in the background. |
-| **Resilience** | Retries use exponential backoff with jitter, and only transient errors are retried. Requests wait for the network instead of failing. If a mirror is blocked, the app switches to another one automatically. |
-| **Player recovery** | Network errors show "Reconnecting…" and playback resumes where it stopped. Expired links are fetched again. Decoder errors fall back to a lower quality. |
-| **Server status** | A dot on the profile tile shows green, amber or red. The expanded rail shows the server and its latency. Offline and back-online banners appear when needed. Settings → Server tests every mirror and lets you pick one. |
-| **Notifications** | Bell with an unread badge, a list in English (generated from Persian payloads), mark as read, a toast when a new episode arrives, and polling while the app is in the foreground. |
-| **Discovery** | Ratings strip (IMDb with vote count, Rotten Tomatoes, Metacritic, MyAnimeList). Real episode titles, stills, synopses and air dates, plus airing status and the next-episode date ([TVmaze](https://www.tvmaze.com/api)). An About section from Wikipedia with a QR code. Cast photos. Trailers open in the YouTube app. |
-| **Recommendations** | Top 10 row with ranked posters, "Because you watched…" rows, and More Like This (genre + type, best rated). Everything comes from the 30nama catalog, so it is all playable. |
-| **News** | Variety, Deadline and IndieWire RSS: a top story, source filters, a reader with a QR code for the full article, and "Find on 30nama" for titles mentioned in a headline. |
-| **Settings (persisted)** | Autoplay next episode, auto-skip intros/recaps, default subtitles, subtitle size, preferred quality, server choice, recent searches, clear cache. |
+- 30nama headers: `c-api-key`, `c-token` (session), `c-version-number: 1.0.0`, `c-language`.
+- Login is a QR flow: `qrlogin_code` → show the QR of `url` → poll `qrlogin_login(auth_code)` every 5 s until it returns `token`.
+- Episodes, qualities, subtitles and skip markers all come from `stream`, not `single`.
+- `observer` (progress) returns **HTTP 204 with an empty body** on success. Don't treat that as an error.
+- Full `home` (not `home_stream`) also has `top_10` and `new_releases`; filter them on `options.stream`.
+- Subtitles are served from the API host, which is behind Cloudflare, so send the browser user agent.
+- Notification text is Persian only; the app translates it for display.
 
-None of the external sources need an API key, and all of them are cached with a TTL. Failures are silent: these sources only add information and never block the UI.
+### Testing
 
-## Debug-build test hooks
+There are no unit tests. Verify changes on an emulator (AVD `TV_1080p`) with the debug hooks:
 
 ```sh
-# Fake backend (no account/network needed)
-adb shell am start -n com.seenama.tv/.MainActivity --ez demo true
-# Simulate losing / regaining the network (all requests incl. video segments fail)
-adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez offline true
-adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez offline false
-# Show the "new episode" toast for the latest notification
-adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez toast true
-# Call any API action once; raw responses are logged under the ApiRaw tag
-adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --es params page=1
+adb shell am start -n com.seenama.tv/.MainActivity --ez demo true                           # fake data, no account or network
+adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez offline true|false    # simulate losing / regaining the network
+adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez toast true            # "new episode" toast
+adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --es params page=1   # call one API action; raw reply logged under tag ApiRaw
 ```
 
-## Backend notes
+- `scripts/focus.sh [KEY ...]` presses D-pad keys and prints the focused element.
+- `scripts/bench-home.sh` and `scripts/bench-grid.sh` measure scroll jank with `gfxinfo`.
+- Judge performance by frame stats on a CPU-throttled emulator and on release builds, not by eye.
+  Debug builds are much slower than release.
 
-These were reverse-engineered from the 3.2.3 bundle. Details are in `docs/`.
+### Rules
 
-- **Headers:** `c-api-key` (the ANDROIDTV key), `c-token` (the session), `c-version-number: 1.0.0`, `c-language: en`.
-- **Login:** QR flow. `qrlogin_code` returns `{code, url}`. Poll `qrlogin_login(auth_code)` every 5 s until it returns `token`.
-- **Episodes, qualities, subtitles and skip markers** all come from `stream`. `single` has no episode list.
-- **Progress:** `observer(post_id, file_id, user_id, time, duration, token)` is sent every 15 s and on pause/exit. It powers Continue Watching. The server replies **HTTP 204 with an empty body** on success.
-- **Notifications:** `notification(page)` returns `{notifications[], total_unread}`. The text is Persian only; `notification_read(notification_id)` marks one as read.
-- **Full `home`** (not `home_stream`) adds `top_10` and `new_releases`. Filter them on `options.stream`.
-- **Subtitles** are `.srt` files served from the API host, which is behind Cloudflare, so requests must send the browser user agent.
+- Never commit secrets: the platform key, keystore files, `local.properties`, or APKs (`dist/` is ignored).
+- Commits in this repo are authored by `my-aggs <my-aggs@my-aggs.invalid>` (set in the local git
+  config). Never put a personal name, email or username in commits, code, comments or test data.
+- Keep `applicationId` as `com.seenama.tv` and keep using the same release key, or existing
+  installs can't update.
+- Bump `versionCode` and `versionName` in `app/build.gradle.kts` for every APK you share.
+- Don't install on a real TV without the owner's permission; use the emulator.
+- External metadata sources must stay optional: cache them, fail silently, and never block the UI.
+- Every new screen must work with D-pad focus alone: there's no touch or mouse.
+- The Vazirmatn font in `res/font/` is under the SIL OFL 1.1 (`third_party/vazirmatn-OFL.txt`);
+  keep that file with it.
