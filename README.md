@@ -91,6 +91,29 @@ adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --
 - Judge performance by frame stats on a CPU-throttled emulator and on release builds, not by eye.
   Debug builds are much slower than release.
 
+### Releasing
+
+Production APKs are built by GitHub Actions (`.github/workflows/release.yml`), not by hand:
+
+1. Bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, then commit and push.
+2. Tag that commit with `v` + `versionName` and push the tag: `git tag -a v1.0.2 -m "see-nama 1.0.2" && git push origin v1.0.2`.
+3. The workflow checks that the tag matches `versionName`, builds `assembleRelease` with the release
+   key and the platform key, refuses to publish an APK signed with the debug key, and creates a
+   GitHub Release with `see-nama-<version>.apk` attached.
+
+It needs these repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | The release `.jks`, base64-encoded on one line (`base64 -i keystore/<file>.jks`) |
+| `RELEASE_KEYSTORE_PASSWORD` | `storePassword` from `keystore.properties` |
+| `RELEASE_KEY_ALIAS` | `keyAlias` |
+| `RELEASE_KEY_PASSWORD` | `keyPassword` |
+| `NAMA_API_KEY` | `namaApiKey` from `local.properties` |
+
+Never print these values in workflow logs, and never change the keystore: a different key means
+existing installs can't update.
+
 ### Rules
 
 - Never commit secrets: the platform key, keystore files, `local.properties`, or APKs (`dist/` is ignored).
