@@ -42,10 +42,22 @@ object DevHooks {
             url.encodedPath.endsWith("sdk-endpoint.json") -> """[{"location":"WORLD","host":"https://demo.api/api/v2"}]"""
             else -> null
         }
-        if (body == null) chain.proceed(req)
+        val update = java.io.File("/data/data/${BuildConfig.APPLICATION_ID}/files/update.apk")
+        if (url.host == "api.github.com" || url.host == "github.com") update(req, update)
+        else if (body == null) chain.proceed(req)
         else Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body(body.toResponseBody(if (body.startsWith("WEBVTT")) "text/vtt".toMediaType() else "application/json".toMediaType()))
             .build()
+    }
+
+    /** Offers files/update.apk (if you put one there) as release 99.0, to try the updater without publishing one. */
+    private fun update(req: okhttp3.Request, apk: java.io.File): Response {
+        val r = Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+        if (!apk.exists()) return r.code(404).message("Not Found").body("".toResponseBody()).build()
+        val body = if (req.url.host == "github.com") apk.readBytes().toResponseBody("application/vnd.android.package-archive".toMediaType())
+        else """{"tag_name":"v99.0","assets":[{"name":"see-nama-99.0.apk","size":${apk.length()},
+            "browser_download_url":"https://github.com/my-aggs/see-nama-android/releases/download/v99.0/see-nama-99.0.apk"}]}""".toResponseBody("application/json".toMediaType())
+        return r.code(200).message("OK").body(body).build()
     }
 
     private fun formParams(req: okhttp3.Request): Map<String, String> {

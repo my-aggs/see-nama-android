@@ -58,6 +58,7 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 | `data/Discovery.kt` | Extra metadata from TVmaze, Wikipedia/Wikidata, and Variety/Deadline/IndieWire RSS. Keyless, cached, and failures are silent. |
 | `data/ConnectionMonitor.kt`, `data/ServiceHosts.kt` | Online/offline state, server health and latency; the 30nama domains (API, mirrors, CDNs) that get the browser user agent. |
 | `data/Prefs.kt` | SharedPreferences (`seenama`): session, endpoint, settings. |
+| `data/Updater.kt` | In-app updates: daily check of the latest GitHub release (and Settings → Check for updates), download, checksum, then Android's `PackageInstaller`. The dialog is `ui/main/UpdateDialog.kt`; it never appears over the player. |
 | `player/` | ExoPlayer setup, playback recovery, quality fallback, skip intro/recap, next-episode countdown, subtitles (`.srt`/VTT), German subtitles found online (`GermanSubtitles.kt`, timing fixed by `SubtitleSync.kt`), progress reporting (`observer`), VAST pre-roll. |
 | `ui/AppNav.kt` | Routes: `splash`, `login`, `main`, `details/{id}`, `archive/{slug}/{name}`, `player/{id}/{free}?file=`, `live/{channelId}`. |
 | `ui/main/MainScreen.kt` | Side rail with the tabs Search, Home, TV Shows, Movies, Farsi, Live TV, Categories, My List, News, Notifications, Settings. |
@@ -87,6 +88,7 @@ adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez toast true
 adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --es params page=1   # call one API action; raw reply logged under tag ApiRaw
 ```
 
+- Updater: in demo mode, a higher-versioned APK copied to the app's `files/update.apk` is offered as release 99.0 (see `DevHooks.kt`).
 - `scripts/focus.sh [KEY ...]` presses D-pad keys and prints the focused element.
 - `scripts/bench-home.sh` and `scripts/bench-grid.sh` measure scroll jank with `gfxinfo`.
 - Judge performance by frame stats on a CPU-throttled emulator and on release builds, not by eye.
@@ -101,6 +103,9 @@ Production APKs are built by GitHub Actions (`.github/workflows/release.yml`), n
 3. The workflow checks that the tag matches `versionName`, builds `assembleRelease` with the release
    key and the platform key, refuses to publish an APK signed with the debug key, and creates a
    GitHub Release with `see-nama-<version>.apk` attached.
+
+Installed apps (1.0.3 and later) offer the new version within a day, so every published release reaches
+users. They only accept a higher `versionCode` signed with the same key.
 
 It needs these repository secrets (Settings → Secrets and variables → Actions):
 

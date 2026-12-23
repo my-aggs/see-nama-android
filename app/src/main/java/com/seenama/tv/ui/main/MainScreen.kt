@@ -67,6 +67,7 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.seenama.tv.app
 import com.seenama.tv.ui.Nav
 import com.seenama.tv.ui.browse.BrowseScreen
@@ -164,6 +165,17 @@ fun MainScreen(nav: Nav) {
         }
         focusContentTick = 0
     }
+
+    // Only here, never over the player: look for a new version when the app comes to the front.
+    val updater = ctx.app.updater
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            delay(5_000) // let the home screen load first
+            updater.autoCheck()
+        }
+    }
+    UpdateDialog(updater)
 
     val dim by animateFloatAsState(if (railFocused) 1f else 0f, tween(250), label = "dim")
     Box(Modifier.fillMaxSize()) {

@@ -72,6 +72,7 @@ class App : Application(), SingletonImageLoader.Factory {
     val warmer: com.seenama.tv.player.PlayerWarmer by lazy { com.seenama.tv.player.PlayerWarmer(this) }
     val subtitles: com.seenama.tv.player.SubtitleCache by lazy { com.seenama.tv.player.SubtitleCache(this) }
     val germanSubtitles: com.seenama.tv.player.GermanSubtitles by lazy { com.seenama.tv.player.GermanSubtitles(http) }
+    val updater: com.seenama.tv.data.Updater by lazy { com.seenama.tv.data.Updater(this) }
     val farsi: com.seenama.tv.data.FarsiCatalog by lazy { com.seenama.tv.data.FarsiCatalog(http, prefs, apiCache) }
     val repo: Repository by lazy { Repository(api, prefs, apiCache, scope, farsi) }
 

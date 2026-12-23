@@ -72,6 +72,11 @@ class Prefs(context: Context) {
         get() = sp.getString("audioLanguage", null)
         set(v) = sp.edit { putString("audioLanguage", v) }
 
+    /** When GitHub was last asked for a new version of the app. */
+    var updateCheckedAt: Long
+        get() = sp.getLong("updateCheckedAt", 0)
+        set(v) = sp.edit { putLong("updateCheckedAt", v) }
+
     /** Any of "fa", "en" and "de", shown together; empty means off. */
     var subtitleLanguages: Set<String>
         get() = when (val v = sp.getString("subLang", "fa") ?: "fa") {

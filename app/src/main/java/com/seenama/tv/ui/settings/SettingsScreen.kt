@@ -43,6 +43,7 @@ import com.seenama.tv.BuildConfig
 import com.seenama.tv.app
 import com.seenama.tv.data.AppJson
 import com.seenama.tv.data.ServerHealth
+import com.seenama.tv.data.UpdateState
 import com.seenama.tv.data.path
 import com.seenama.tv.data.str
 import com.seenama.tv.ui.Nav
@@ -201,9 +202,27 @@ fun SettingsScreen(nav: Nav) {
                 }
             }
         }
-        item {
-            Spacer(Modifier.height(24.dp))
-            Text("See-Nama ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+
+        // ---- App ----
+        item { Section("App") }
+        item(key = "update") {
+            val update by app.updater.state.collectAsStateWithLifecycle()
+            val value = when (val u = update) {
+                UpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME}"
+                UpdateState.Checking -> "Checking…"
+                UpdateState.UpToDate -> "${BuildConfig.VERSION_NAME} is the latest version"
+                UpdateState.CheckFailed -> "Couldn't check. Try again"
+                is UpdateState.Available -> "${u.release.version} available"
+                is UpdateState.Downloading -> "Downloading… ${(u.fraction * 100).toInt()}%"
+                is UpdateState.Installing -> "Installing…"
+                is UpdateState.Failed -> "Update failed"
+            }
+            SettingRow("Check for updates", value) {
+                when (update) {
+                    UpdateState.Idle, UpdateState.Checking, UpdateState.UpToDate, UpdateState.CheckFailed -> scope.launch { app.updater.check() }
+                    else -> app.updater.openPrompt()
+                }
+            }
         }
     }
 }
