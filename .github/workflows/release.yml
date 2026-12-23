@@ -1,17 +1,22 @@
-# Builds the signed production APK when a version tag (v1.2.3) is pushed and attaches it to a GitHub Release.
+# Builds the signed production APK for a release that release-please just created and attaches it to that GitHub Release.
+# Called from release-please.yml (tags pushed with the default token don't trigger other workflows).
 # Needs these secrets in the "release" environment: RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
 # RELEASE_KEY_PASSWORD and NAMA_API_KEY. See "Releasing" in README.md.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, e.g. v1.2.3
+        required: true
+        type: string
 
 permissions:
   contents: write # create the GitHub Release
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -21,12 +26,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
 
-      - name: Check the tag matches versionName
+      - name: Check the tag matches the app version
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match versionName ${version} in app/build.gradle.kts. Bump the version, commit, then tag v${version}."
+          version=$(sed -n 's/.*val appVersion = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          if [ "${TAG}" != "v${version}" ]; then
+            echo "::error::Tag ${TAG} does not match the app version ${version} in app/build.gradle.kts."
             exit 1
           fi
           echo "VERSION=${version}" >> "$GITHUB_ENV"
@@ -74,12 +83,11 @@ jobs:
           fi
           mkdir -p dist && cp "$apk" "dist/see-nama-${VERSION}.apk"
 
-      - name: Create GitHub Release
+      - name: Attach the APK to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "${GITHUB_REF_NAME}" "dist/see-nama-${VERSION}.apk" \
-            --title "see-nama ${VERSION}" --generate-notes --verify-tag
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "${TAG}" "dist/see-nama-${VERSION}.apk" --clobber
 
       - name: Remove signing material
         if: always()
