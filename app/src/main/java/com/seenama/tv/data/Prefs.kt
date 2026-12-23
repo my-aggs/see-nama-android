@@ -72,10 +72,14 @@ class Prefs(context: Context) {
         get() = sp.getString("audioLanguage", null)
         set(v) = sp.edit { putString("audioLanguage", v) }
 
-    /** "fa", "en", "hybrid" or "none". */
-    var subtitleLanguage: String
-        get() = sp.getString("subLang", "fa") ?: "fa"
-        set(v) = sp.edit { putString("subLang", v) }
+    /** Any of "fa", "en" and "de", shown together; empty means off. */
+    var subtitleLanguages: Set<String>
+        get() = when (val v = sp.getString("subLang", "fa") ?: "fa") {
+            "hybrid" -> setOf("fa", "en") // saved by versions up to 1.0.2
+            "none" -> emptySet()
+            else -> v.split(',').toSet()
+        }
+        set(v) = sp.edit { putString("subLang", if (v.isEmpty()) "none" else v.joinToString(",")) }
 
     var subtitleSize: Int
         get() = sp.getInt("subSize", 32)

@@ -75,22 +75,24 @@ fun segment(start: Long?, end: Long?): LongRange? =
 
 /** User-adjustable subtitle look; mirrors the official app's options. */
 data class SubtitleStyle(
-    val language: String, // "fa", "en", "hybrid", "none"
+    val languages: Set<String>, // any of [LANGUAGES]; empty = off
     val size: Int,
     val color: String, // "white", "yellow"
     val background: String, // "black", "semi", "none"
 ) {
     fun save(prefs: com.seenama.tv.data.Prefs) {
-        prefs.subtitleLanguage = language
+        prefs.subtitleLanguages = languages
         prefs.subtitleSize = size
         prefs.subtitleColor = color
         prefs.subtitleBg = background
     }
 
     companion object {
+        /** Every subtitle language, in the order they're stacked on screen. */
+        val LANGUAGES = linkedMapOf("fa" to "Persian", "en" to "English", "de" to "German")
         const val MIN_SIZE = 18
         const val MAX_SIZE = 56
         fun from(prefs: com.seenama.tv.data.Prefs) =
-            SubtitleStyle(prefs.subtitleLanguage, prefs.subtitleSize, prefs.subtitleColor, prefs.subtitleBg)
+            SubtitleStyle(prefs.subtitleLanguages, prefs.subtitleSize, prefs.subtitleColor, prefs.subtitleBg)
     }
 }

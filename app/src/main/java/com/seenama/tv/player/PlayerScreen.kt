@@ -140,6 +140,7 @@ private fun PlayerContent(s: PlayerUi.Ready, vm: PlayerViewModel, nav: Nav) {
     val buffering by vm.buffering.collectAsStateWithLifecycle()
     val subs by vm.subtitles.collectAsStateWithLifecycle()
     val subStyle by vm.subtitleStyle.collectAsStateWithLifecycle()
+    val german by vm.german.collectAsStateWithLifecycle()
     val reconnecting by vm.reconnecting.collectAsStateWithLifecycle()
     val prefs = androidx.compose.ui.platform.LocalContext.current.let { (it.applicationContext as com.seenama.tv.App).prefs }
 
@@ -284,7 +285,7 @@ private fun PlayerContent(s: PlayerUi.Ready, vm: PlayerViewModel, nav: Nav) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingDots() }
         }
 
-        SubtitleOverlay(subs, subStyle, position, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 170.dp else 56.dp))
+        SubtitleOverlay(subs, subStyle, german == GermanSearch.Searching, position, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 170.dp else 56.dp))
 
 
         // Controls
@@ -515,12 +516,16 @@ private fun PlayerPill(label: String, modifier: Modifier, icon: ImageVector? = n
 }
 
 @Composable
-private fun SubtitleOverlay(subs: Map<String, List<Cue>>, style: SubtitleStyle, posMs: Long, modifier: Modifier) {
-    if (style.language == "none" || subs.isEmpty()) return
-    val lines = when (style.language) {
-        "hybrid" -> listOfNotNull(subs["fa"]?.at(posMs)?.text, subs["en"]?.at(posMs)?.text)
-        else -> listOfNotNull((subs[style.language] ?: subs.values.firstOrNull())?.at(posMs)?.text)
+private fun SubtitleOverlay(subs: Map<String, List<Cue>>, style: SubtitleStyle, findingGerman: Boolean, posMs: Long, modifier: Modifier) {
+    if (style.languages.isEmpty() || subs.isEmpty()) return
+    val chosen = SubtitleStyle.LANGUAGES.keys.filter { it in style.languages }.mapNotNull { subs[it] }
+    val tracks = when {
+        chosen.isNotEmpty() -> chosen
+        // Another language stands in when none of the chosen ones exist, but doesn't flash up while German is being found.
+        findingGerman && "de" in style.languages -> emptyList()
+        else -> listOfNotNull(subs["en"] ?: subs.values.firstOrNull())
     }
+    val lines = tracks.mapNotNull { it.at(posMs)?.text }
     if (lines.isEmpty()) return
     val color = if (style.color == "yellow") Color(0xFFFFE14D) else Color.White
     val bg = when (style.background) {
@@ -657,6 +662,7 @@ private fun AudioSubsPanel(s: PlayerUi.Ready, vm: PlayerViewModel) {
     val selectedAudio by vm.selectedAudio.collectAsStateWithLifecycle()
     val subs by vm.subtitles.collectAsStateWithLifecycle()
     val style by vm.subtitleStyle.collectAsStateWithLifecycle()
+    val german by vm.german.collectAsStateWithLifecycle()
     val fr = rememberPanelFocus()
     PanelFrame("Audio & Subtitles") {
         androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -676,16 +682,28 @@ private fun AudioSubsPanel(s: PlayerUi.Ready, vm: PlayerViewModel) {
                 }
             }
             item { Header("Subtitles") }
+            // Each language is a separate switch, so several can be shown at once.
             val langs = buildList {
                 add("none" to "Off")
                 if ("fa" in subs) add("fa" to "Persian")
                 if ("en" in subs) add("en" to "English")
-                if ("fa" in subs && "en" in subs) add("hybrid" to "Persian + English")
+                add("de" to when (german) {
+                    GermanSearch.Searching -> "German (searching…)"
+                    GermanSearch.NotFound -> "German (not available)"
+                    GermanSearch.Failed -> "German (couldn't load, select to retry)"
+                    else -> "German"
+                })
             }
             items(langs.size) { i ->
                 val (k, label) = langs[i]
-                OptionRow(label, style.language == k, if (audio.size <= 1 && i == 0) Modifier.trackFocus(fr) else Modifier) {
-                    vm.updateSubtitleStyle(style.copy(language = k))
+                OptionRow(label, if (k == "none") style.languages.isEmpty() else k in style.languages, if (audio.size <= 1 && i == 0) Modifier.trackFocus(fr) else Modifier) {
+                    val retry = k == "de" && k in style.languages && german == GermanSearch.Failed
+                    val languages = when {
+                        k == "none" -> emptySet()
+                        retry || k !in style.languages -> style.languages + k
+                        else -> style.languages - k
+                    }
+                    vm.updateSubtitleStyle(style.copy(languages = languages))
                 }
             }
             item { Header("Subtitle size") }

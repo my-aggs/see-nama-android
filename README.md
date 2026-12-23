@@ -58,7 +58,7 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 | `data/Discovery.kt` | Extra metadata from TVmaze, Wikipedia/Wikidata, and Variety/Deadline/IndieWire RSS. Keyless, cached, and failures are silent. |
 | `data/ConnectionMonitor.kt`, `data/ServiceHosts.kt` | Online/offline state, server health and latency; the 30nama domains (API, mirrors, CDNs) that get the browser user agent. |
 | `data/Prefs.kt` | SharedPreferences (`seenama`): session, endpoint, settings. |
-| `player/` | ExoPlayer setup, playback recovery, quality fallback, skip intro/recap, next-episode countdown, subtitles (`.srt`/VTT), progress reporting (`observer`), VAST pre-roll. |
+| `player/` | ExoPlayer setup, playback recovery, quality fallback, skip intro/recap, next-episode countdown, subtitles (`.srt`/VTT), German subtitles found online (`GermanSubtitles.kt`, timing fixed by `SubtitleSync.kt`), progress reporting (`observer`), VAST pre-roll. |
 | `ui/AppNav.kt` | Routes: `splash`, `login`, `main`, `details/{id}`, `archive/{slug}/{name}`, `player/{id}/{free}?file=`, `live/{channelId}`. |
 | `ui/main/MainScreen.kt` | Side rail with the tabs Search, Home, TV Shows, Movies, Farsi, Live TV, Categories, My List, News, Notifications, Settings. |
 | `ui/home`, `ui/details`, `ui/search`, `ui/browse`, `ui/mylist`, `ui/live`, `ui/news`, `ui/notifications`, `ui/settings`, `ui/login` | One package per screen. |
@@ -72,6 +72,7 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 - Episodes, qualities, subtitles and skip markers all come from `stream`, not `single`.
 - `observer` (progress) returns **HTTP 204 with an empty body** on success. Don't treat that as an error.
 - Full `home` (not `home_stream`) also has `top_10` and `new_releases`; filter them on `options.stream`.
+- 30nama only has Persian and English subtitles. German ones come from OpenSubtitles by IMDb id, only when German is turned on, and are re-timed against 30nama's own track.
 - Subtitles are served from the API host, which is behind Cloudflare, so send the browser user agent.
 - Notification text is Persian only; the app translates it for display.
 

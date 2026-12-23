@@ -55,6 +55,8 @@ sealed interface PlayerUi {
     ) : PlayerUi
 }
 
+enum class GermanSearch { Idle, Searching, Found, NotFound, Failed }
+
 @OptIn(UnstableApi::class)
 class PlayerViewModel(
     private val app: App,
@@ -71,6 +73,10 @@ class PlayerViewModel(
 
     private val _subtitles = MutableStateFlow<Map<String, List<Cue>>>(emptyMap())
     val subtitles: StateFlow<Map<String, List<Cue>>> = _subtitles
+
+    private val _german = MutableStateFlow(GermanSearch.Idle)
+    /** German subtitles are looked up online, and only when German is turned on. */
+    val german: StateFlow<GermanSearch> = _german
 
     private val _audioOptions = MutableStateFlow<List<AudioOption>>(emptyList())
     val audioOptions: StateFlow<List<AudioOption>> = _audioOptions
@@ -97,6 +103,7 @@ class PlayerViewModel(
     val player: ExoPlayer = (warm?.player ?: Playback.createPlayer(app)).also { it.playWhenReady = true }
 
     private var subtitleJob: Job? = null
+    private var germanJob: Job? = null
     private var contentStartMs = 0L
 
     init {
@@ -319,6 +326,7 @@ class PlayerViewModel(
     fun updateSubtitleStyle(style: SubtitleStyle) {
         _subtitleStyle.value = style
         style.save(prefs)
+        if ("de" in style.languages) (_ui.value as? PlayerUi.Ready)?.let { findGerman(it.episode) }
     }
 
     private fun updateAudioOptions(tracks: Tracks) {
@@ -340,8 +348,33 @@ class PlayerViewModel(
 
     private fun loadSubtitles(e: Episode) {
         subtitleJob?.cancel()
+        germanJob?.cancel()
         _subtitles.value = emptyMap()
+        _german.value = GermanSearch.Idle
         subtitleJob = viewModelScope.launch { _subtitles.value = app.subtitles.loadAll(e) }
+        if ("de" in _subtitleStyle.value.languages) findGerman(e)
+    }
+
+    /** Does nothing while a search is running or after it succeeded; otherwise turning German on again retries. */
+    private fun findGerman(e: Episode) {
+        if (_german.value == GermanSearch.Searching || _german.value == GermanSearch.Found) return
+        _german.value = GermanSearch.Searching
+        germanJob = viewModelScope.launch {
+            subtitleJob?.join() // the timing reference
+            val own = _subtitles.value
+            if ("de" in own) { _german.value = GermanSearch.Found; return@launch }
+            _german.value = try {
+                val imdbId = repo.details(postId).title.imdbId
+                val number = e.episode ?: e.episodeNumber
+                val cues = imdbId?.let { app.germanSubtitles.find(it, e.season, number, own["en"] ?: own["fa"]) }
+                if (cues != null) _subtitles.value = own + ("de" to cues)
+                if (cues != null) GermanSearch.Found else GermanSearch.NotFound
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Exception) {
+                GermanSearch.Failed
+            }
+        }
     }
 
     // ---- Progress reporting (the server's continue-watching) ----

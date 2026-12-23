@@ -62,6 +62,12 @@ object DevHooks {
         "Parasite" to "انگل", "Dark" to "تاریکی", "Spirited Away" to "شهر اشباح",
     )
 
+    /** Real ids, same order as [names]: German subtitles are looked up online even in demo mode. */
+    private val imdbIds = listOf(
+        "tt15239678", "tt15398776", "tt14452776", "tt2788316", "tt11280740", "tt12637874", "tt0816692",
+        "tt0903747", "tt11126994", "tt1375666", "tt3581920", "tt6751668", "tt5753856", "tt0245429",
+    )
+
     private fun post(id: Int, series: Boolean = id % 3 == 0): String {
         val (en, fa) = names[id % names.size]
         return """{"id":$id,"post_type":"${if (series) "series" else "movie"}",
@@ -69,7 +75,7 @@ object DevHooks {
           "plot":{"english":"When a crisis upends everything they know, a group of strangers must decide how far they will go to survive — and which secrets are worth keeping.","local":"داستانی پرکشش دربارهٔ انسان‌هایی که در دل بحران راهی برای ادامه پیدا می‌کنند و رازهایی که همه‌چیز را تغییر می‌دهد."},
           "image":{"cover":{"webp":"https://picsum.photos/seed/c$id/1280/720","jpg":"https://picsum.photos/seed/c$id/1280/720"},
                    "poster":{"webp":{"large":"https://picsum.photos/seed/p$id/400/600"}}},
-          "score":{"imdb":{"score":${(70 + id % 25) / 10.0}},"30nama":{"score":${(75 + id % 20) / 10.0}}},
+          "score":{"imdb":{"score":${(70 + id % 25) / 10.0},"link":"https://www.imdb.com/title/${imdbIds[id % names.size]}/"},"30nama":{"score":${(75 + id % 20) / 10.0}}},
           "info":{"year":"${2010 + id % 15}","time":{"default":${90 + id % 60}},"age":"+${if (id % 2 == 0) 13 else 17}","seasons":${if (series) 2 else 0}},
           "options":{"free_stream":${id % 7 == 0}},
           "genre":[{"name":"Drama","slug":"drama"},{"name":"Sci-Fi","slug":"sci-fi"},{"name":"Thriller","slug":"thriller"}],

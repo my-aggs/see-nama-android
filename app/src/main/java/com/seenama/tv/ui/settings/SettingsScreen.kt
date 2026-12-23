@@ -65,7 +65,9 @@ private val badges = mapOf(
     "robot" to ("Robot" to Color(0xFF6FC281)),
 )
 
-private val subtitleOptions = listOf("fa" to "Persian", "en" to "English", "hybrid" to "Persian + English", "none" to "Off")
+private val subtitleOptions: List<Pair<Set<String>, String>> = listOf(
+    setOf("fa"), setOf("en"), setOf("de"), setOf("fa", "en"), setOf("fa", "de"), setOf("en", "de"), setOf("fa", "en", "de"), emptySet(),
+).map { set -> set to (com.seenama.tv.player.SubtitleStyle.LANGUAGES.filterKeys { it in set }.values.joinToString(" + ").ifEmpty { "Off" }) }
 private val qualityOptions = listOf("Auto", "1080p", "720p", "480p")
 private val sizeOptions = listOf(24 to "Small", 32 to "Medium", 40 to "Large", 48 to "Extra large")
 
@@ -130,8 +132,8 @@ fun SettingsScreen(nav: Nav) {
         }
         item(key = "subs") {
             version // re-read prefs after a change without recreating (and unfocusing) the row
-            val current = subtitleOptions.firstOrNull { it.first == prefs.subtitleLanguage } ?: subtitleOptions.first()
-            SettingRow("Default subtitles", current.second) { prefs.subtitleLanguage = cycle(subtitleOptions, current).first; version++ }
+            val current = subtitleOptions.firstOrNull { it.first == prefs.subtitleLanguages } ?: subtitleOptions.first()
+            SettingRow("Default subtitles", current.second) { prefs.subtitleLanguages = cycle(subtitleOptions, current).first; version++ }
         }
         item(key = "subsize") {
             version // re-read prefs after a change without recreating (and unfocusing) the row
