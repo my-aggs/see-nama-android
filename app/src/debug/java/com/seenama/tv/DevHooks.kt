@@ -112,7 +112,7 @@ object DevHooks {
     private fun stream(id: Int): String {
         val series = id % 3 == 0
         val hls = if (series) {
-            (1..2).flatMap { s -> (1..6).map { e -> episode(s * 100 + e, s, e) } }.joinToString(",")
+            (1..2).flatMap { s -> (1..24).map { e -> episode(s * 100 + e, s, e) } }.joinToString(",")
         } else episode(1, null, null)
         return ok("""{"info":{"post_id":$id,"title":{"local":"${names[id % names.size].second}","english":"${names[id % names.size].first}"}},
             "image":{"cover":{"webp":"https://picsum.photos/seed/c$id/1280/720"}},

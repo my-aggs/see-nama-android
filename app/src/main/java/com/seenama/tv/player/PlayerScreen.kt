@@ -631,7 +631,13 @@ private fun EpisodesPanel(s: PlayerUi.Ready, onPick: (Episode) -> Unit) {
             }
         }
         val list = seasons[season].orEmpty()
+        // The episode that takes focus: the one playing, or the first of another season.
+        val target = list.indexOfFirst { it.fileId == s.episode.fileId }.coerceAtLeast(0)
+        // Rows outside the viewport don't exist yet and can't be focused, so each season opens scrolled to its target.
+        val listState = remember(season) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (target - 3).coerceAtLeast(0)) }
         androidx.compose.foundation.lazy.LazyColumn(
+            state = listState,
+            modifier =
             // In the episode list, Left/Right switch seasons.
             Modifier.onPreviewKeyEvent { ev ->
                 if (seasons.size < 2 || ev.type != KeyEventType.KeyDown) false
@@ -645,11 +651,10 @@ private fun EpisodesPanel(s: PlayerUi.Ready, onPick: (Episode) -> Unit) {
         ) {
             items(list.size, key = { list[it].fileId }) { i ->
                 val ep = list[i]
-                val current = ep.fileId == s.episode.fileId
                 OptionRow(
                     "${ep.episode ?: ep.episodeNumber ?: i + 1}. " + (ep.name ?: "Episode ${ep.episode ?: i + 1}"),
-                    current,
-                    if (current || (i == 0 && list.none { it.fileId == s.episode.fileId })) Modifier.trackFocus(fr) else Modifier,
+                    ep.fileId == s.episode.fileId,
+                    if (i == target) Modifier.trackFocus(fr) else Modifier,
                 ) { onPick(ep) }
             }
         }
