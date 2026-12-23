@@ -107,7 +107,7 @@ Production APKs are built by GitHub Actions (`.github/workflows/release.yml`), n
 Installed apps (1.0.3 and later) offer the new version within a day, so every published release reaches
 users. They only accept a higher `versionCode` signed with the same key.
 
-It needs these repository secrets (Settings → Secrets and variables → Actions):
+It needs these secrets in the `release` environment (Settings → Environments → release):
 
 | Secret | Value |
 |---|---|

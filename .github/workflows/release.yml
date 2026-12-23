@@ -1,5 +1,5 @@
 # Builds the signed production APK when a version tag (v1.2.3) is pushed and attaches it to a GitHub Release.
-# Needs these repository secrets: RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
+# Needs these secrets in the "release" environment: RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS,
 # RELEASE_KEY_PASSWORD and NAMA_API_KEY. See "Releasing" in README.md.
 name: Release
 
@@ -17,6 +17,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: release # holds the signing secrets
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
