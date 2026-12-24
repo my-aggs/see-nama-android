@@ -23,7 +23,7 @@ val namaApiKey: String = Properties().run {
 }
 
 // release-please bumps this line; versionCode is derived from it so it always increases with the version.
-val appVersion = "1.0.3" // x-release-please-version
+val appVersion = "1.1.0" // x-release-please-version
 val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 android {
