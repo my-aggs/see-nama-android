@@ -22,6 +22,10 @@ val namaApiKey: String = Properties().run {
     logger.warn("namaApiKey is not set in local.properties (or NAMA_API_KEY); API requests will be rejected.")
 }
 
+// release-please bumps this line; versionCode is derived from it so it always increases with the version.
+val appVersion = "1.0.3" // x-release-please-version
+val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+
 android {
     namespace = "com.seenama.tv"
     compileSdk = 35
@@ -30,8 +34,8 @@ android {
         applicationId = "com.seenama.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = appVersionCode
+        versionName = appVersion
         buildConfigField("String", "PLATFORM_KEY", "\"$namaApiKey\"")
     }
 

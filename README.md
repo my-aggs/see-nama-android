@@ -96,13 +96,16 @@ adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --
 
 ### Releasing
 
-Production APKs are built by GitHub Actions (`.github/workflows/release.yml`), not by hand:
+Releases are cut by release-please (`.github/workflows/release-please.yml`), not by hand:
 
-1. Bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, then commit and push.
-2. Tag that commit with `v` + `versionName` and push the tag: `git tag -a v1.0.2 -m "see-nama 1.0.2" && git push origin v1.0.2`.
-3. The workflow checks that the tag matches `versionName`, builds `assembleRelease` with the release
-   key and the platform key, refuses to publish an APK signed with the debug key, and creates a
-   GitHub Release with `see-nama-<version>.apk` attached.
+1. Use conventional-commit PR titles (`feat(player): ...`, `fix(home): ...`; `feat!:` or a `BREAKING CHANGE:`
+   footer for a major bump). Squash-merge so the title becomes the commit message.
+2. release-please keeps a "chore: release X.Y.Z" PR open on `main` with the version bump in
+   `app/build.gradle.kts` and the `CHANGELOG.md` entry. `versionCode` is derived from the version
+   (`major*10000 + minor*100 + patch`), so don't edit either by hand.
+3. Merging that PR creates the tag and GitHub Release, then `.github/workflows/release.yml` builds
+   `assembleRelease` with the release key and the platform key, refuses to publish an APK signed with
+   the debug key, and attaches `see-nama-<version>.apk` to the Release.
 
 Installed apps (1.0.3 and later) offer the new version within a day, so every published release reaches
 users. They only accept a higher `versionCode` signed with the same key.
@@ -127,7 +130,7 @@ existing installs can't update.
   config). Never put a personal name, email or username in commits, code, comments or test data.
 - Keep `applicationId` as `com.seenama.tv` and keep using the same release key, or existing
   installs can't update.
-- Bump `versionCode` and `versionName` in `app/build.gradle.kts` for every APK you share.
+- Don't edit the version in `app/build.gradle.kts` by hand; release-please bumps it.
 - Don't install on a real TV without the owner's permission; use the emulator.
 - External metadata sources must stay optional: cache them, fail silently, and never block the UI.
 - Every new screen must work with D-pad focus alone: there's no touch or mouse.
