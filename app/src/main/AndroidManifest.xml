@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <application android:name=".App" android:label="See-Nama" android:banner="@drawable/banner" android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:supportsRtl="true" android:largeHeap="true">
+    <application android:name=".App" android:label="See-Nama" android:banner="@drawable/banner" android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.SeeNama" android:supportsRtl="true" android:largeHeap="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
