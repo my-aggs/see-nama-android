@@ -32,7 +32,8 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data object CheckFailed : UpdateState
-    data class Available(val release: AppRelease) : UpdateState
+    /** [downloaded]: the file is already here, so updating only has to install it. */
+    data class Available(val release: AppRelease, val downloaded: Boolean = false) : UpdateState
     data class Downloading(val release: AppRelease, val fraction: Float) : UpdateState
     /** Handed to Android, which may ask the user to confirm and closes the app to replace it. */
     data class Installing(val release: AppRelease) : UpdateState
@@ -55,21 +56,57 @@ class Updater(private val app: App) {
     private var job: Job? = null
     private val file get() = File(app.cacheDir, "update.apk")
 
-    /** Quiet daily check; failures are ignored and retried next time. */
+    /**
+     * Quiet daily check. A new version is downloaded in the background first and only then offered.
+     * Failed checks are ignored and retried next time.
+     */
     suspend fun autoCheck() {
         if (busy() || System.currentTimeMillis() - app.prefs.updateCheckedAt in 0 until CHECK_INTERVAL_MS) return
-        check()
-        if (_state.value is UpdateState.CheckFailed) _state.value = UpdateState.Idle
-        else app.prefs.updateCheckedAt = System.currentTimeMillis()
+        find()
+        when (val s = _state.value) {
+            is UpdateState.CheckFailed -> _state.value = UpdateState.Idle
+            is UpdateState.Available -> downloadThenOffer(s.release)
+            else -> app.prefs.updateCheckedAt = System.currentTimeMillis()
+        }
+    }
+
+    /** Runs in the app's scope: opening a title or the player doesn't interrupt it. */
+    private fun downloadThenOffer(release: AppRelease) {
+        if (job?.isActive == true) return
+        job = app.scope.launch {
+            val ok = try {
+                fetch(release)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "background download failed: $e")
+                false // still offered; "Update now" downloads it again
+            }
+            _state.value = UpdateState.Available(release, downloaded = ok)
+            _prompt.value = true
+            // Only now: if the app is closed before the offer, the next start tries again.
+            app.prefs.updateCheckedAt = System.currentTimeMillis()
+        }
     }
 
     /** Looks for a newer release and opens the dialog if there is one. */
     suspend fun check() {
         if (busy()) return
+        find()
+        if (_state.value is UpdateState.Available) _prompt.value = true
+    }
+
+    private suspend fun find() {
         _state.value = UpdateState.Checking
         _state.value = try {
             val release = latest()
-            if (release != null && isNewer(release.version, BuildConfig.VERSION_NAME)) UpdateState.Available(release) else UpdateState.UpToDate
+            if (release != null && isNewer(release.version, BuildConfig.VERSION_NAME)) {
+                UpdateState.Available(release, isDownloaded(release))
+            } else {
+                file.delete() // left over from the update that got us here
+                UpdateState.UpToDate
+            }
         } catch (e: CancellationException) {
             _state.value = UpdateState.Idle
             throw e
@@ -77,7 +114,6 @@ class Updater(private val app: App) {
             android.util.Log.w(TAG, "check failed: $e")
             UpdateState.CheckFailed
         }
-        if (_state.value is UpdateState.Available) _prompt.value = true
     }
 
     fun openPrompt() { _prompt.value = true }
@@ -97,11 +133,10 @@ class Updater(private val app: App) {
 
     fun install(release: AppRelease) {
         if (job?.isActive == true) return
-        _state.value = UpdateState.Downloading(release, 0f)
+        if ((_state.value as? UpdateState.Available)?.downloaded != true) _state.value = UpdateState.Downloading(release, 0f)
         job = app.scope.launch {
             try {
-                download(release)
-                verify()
+                fetch(release)
                 _state.value = UpdateState.Installing(release)
                 commit()
             } catch (e: CancellationException) {
@@ -117,10 +152,11 @@ class Updater(private val app: App) {
     internal fun onInstallResult(status: Int, message: String?) {
         val release = (_state.value as? UpdateState.Installing)?.release ?: return
         android.util.Log.i(TAG, "installer: $status $message")
-        file.delete()
+        val declined = status == PackageInstaller.STATUS_FAILURE_ABORTED
+        if (!declined) file.delete()
         _state.value = when (status) {
             PackageInstaller.STATUS_SUCCESS -> UpdateState.UpToDate
-            PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Available(release) // declined by the user
+            PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Available(release, downloaded = true) // still here for the next try
             PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateState.Failed(release, "There isn't enough free space to install the update.")
             else -> UpdateState.Failed(release, "Android couldn't install the update.")
         }
@@ -145,6 +181,29 @@ class Updater(private val app: App) {
         )
     }
 
+    /** Makes sure [file] is the complete, valid APK of [release], downloading it unless it's already here. */
+    private suspend fun fetch(release: AppRelease) {
+        if (!isDownloaded(release)) {
+            _state.value = UpdateState.Downloading(release, 0f)
+            download(release)
+        }
+        verify()
+    }
+
+    private suspend fun isDownloaded(release: AppRelease): Boolean = withContext(Dispatchers.IO) {
+        if (release.sha256 == null || !file.exists() || file.length() != release.sizeBytes) return@withContext false
+        runCatching {
+            val sha = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) { val n = input.read(buffer); if (n < 0) break; sha.update(buffer, 0, n) }
+            }
+            sha.digest().hex().equals(release.sha256, ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
     private suspend fun download(release: AppRelease) = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(release.url).cacheControl(CacheControl.Builder().noStore().build()).build()
         val sha = MessageDigest.getInstance("SHA-256")
@@ -168,7 +227,7 @@ class Updater(private val app: App) {
                 }
             }
         }
-        val actual = sha.digest().joinToString("") { "%02x".format(it) }
+        val actual = sha.digest().hex()
         if (release.sha256 != null && !release.sha256.equals(actual, ignoreCase = true)) throw BadUpdate("The download was damaged. Please try again.")
     }
 

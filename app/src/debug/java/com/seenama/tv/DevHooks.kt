@@ -56,10 +56,13 @@ object DevHooks {
         val r = Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
         if (!apk.exists()) return r.code(404).message("Not Found").body("".toResponseBody()).build()
         val body = if (req.url.host == "github.com") apk.readBytes().toResponseBody("application/vnd.android.package-archive".toMediaType())
-        else """{"tag_name":"v99.0","assets":[{"name":"see-nama-99.0.apk","size":${apk.length()},
+        else """{"tag_name":"v99.0","assets":[{"name":"see-nama-99.0.apk","size":${apk.length()},"digest":"sha256:${sha256(apk)}",
             "browser_download_url":"https://github.com/my-aggs/see-nama-android/releases/download/v99.0/see-nama-99.0.apk"}]}""".toResponseBody("application/json".toMediaType())
         return r.code(200).message("OK").body(body).build()
     }
+
+    private fun sha256(f: java.io.File) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
 
     private fun formParams(req: okhttp3.Request): Map<String, String> {
         val b = req.body as? okhttp3.FormBody ?: return emptyMap()

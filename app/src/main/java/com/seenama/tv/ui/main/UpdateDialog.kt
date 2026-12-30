@@ -51,7 +51,7 @@ fun UpdateDialog(updater: Updater) {
             when (s) {
                 is UpdateState.Available -> {
                     Title("Update available")
-                    Body("See-Nama ${s.release.version} is ready to install (${"%.1f".format(s.release.sizeBytes / 1e6)} MB). You have ${BuildConfig.VERSION_NAME}. The app closes when it's done; just open it again.")
+                    Body("See-Nama ${s.release.version} ${if (s.downloaded) "is downloaded and ready to install" else "is available (${"%.1f".format(s.release.sizeBytes / 1e6)} MB)"}. You have ${BuildConfig.VERSION_NAME}. The app closes when it's done; just open it again.")
                     Buttons {
                         ActionButton("Update now", null, { updater.install(s.release) }, Modifier.focusRequester(first))
                         ActionButton("Later", null, updater::dismiss)

@@ -59,7 +59,7 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 | `data/Discovery.kt` | Extra metadata from TVmaze, Wikipedia/Wikidata, and Variety/Deadline/IndieWire RSS. Keyless, cached, and failures are silent. |
 | `data/ConnectionMonitor.kt`, `data/ServiceHosts.kt` | Online/offline state, server health and latency; the 30nama domains (API, mirrors, CDNs) that get the browser user agent. |
 | `data/Prefs.kt` | SharedPreferences (`seenama`): session, endpoint, settings. |
-| `data/Updater.kt` | In-app updates: daily check of the latest GitHub release (and Settings → Check for updates), download, checksum, then Android's `PackageInstaller`. The dialog is `ui/main/UpdateDialog.kt`; it never appears over the player. |
+| `data/Updater.kt` | In-app updates: daily check of the latest GitHub release, which downloads a new version in the background before offering it (Settings → Check for updates offers it right away); checksum, then Android's `PackageInstaller`. The dialog is `ui/main/UpdateDialog.kt`; it never appears over the player. |
 | `player/` | ExoPlayer setup, playback recovery, quality fallback, skip intro/recap, next-episode countdown, subtitles (`.srt`/VTT), German subtitles found online (`GermanSubtitles.kt`, timing fixed by `SubtitleSync.kt`), progress reporting (`observer`), VAST pre-roll. |
 | `ui/AppNav.kt` | Routes: `splash`, `login`, `main`, `details/{id}`, `archive/{slug}/{name}`, `player/{id}/{free}?file=`, `live/{channelId}`. |
 | `ui/main/MainScreen.kt` | Side rail with the tabs Search, Home, TV Shows, Movies, Farsi, Live TV, Categories, My List, News, Notifications, Settings. |
