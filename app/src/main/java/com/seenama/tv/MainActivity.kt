@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (BuildConfig.DEBUG && intent.hasExtra("offline")) app.connection.simulateOffline = intent.getBooleanExtra("offline", false)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("toast", false)) app.repo.debugAnnounceLatest()
+        if (BuildConfig.DEBUG && intent.hasExtra("open")) app.debugOpen.tryEmit(intent.getLongExtra("open", 0))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

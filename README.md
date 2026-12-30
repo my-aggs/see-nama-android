@@ -54,6 +54,7 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 | `data/Repository.kt` | Every 30nama action plus in-memory caches. Routes Farsi ids to `FarsiCatalog`. |
 | `data/Farsi.kt` | `FarsiCatalog`: domain discovery (the site moves often), WordPress REST catalog, HTML scraping, live channels. Farsi titles use offset ids (`FarsiIds`, ≥ 8 000 000 000) so the rest of the app treats them like 30nama titles. |
 | `data/Models.kt`, `data/JsonExt.kt` | Defensive JSON mapping. The backend mixes types (PHP sparse arrays come back as objects), so use the lenient accessors, not strict serializers. |
+| `data/Downloads.kt` | Turns 30nama's download files (`download` action) into episodes for titles and episodes that have no stream yet. |
 | `data/ApiCache.kt` | Disk cache with TTLs, keyed per account. Gives instant cold starts from the last home screen. |
 | `data/Discovery.kt` | Extra metadata from TVmaze, Wikipedia/Wikidata, and Variety/Deadline/IndieWire RSS. Keyless, cached, and failures are silent. |
 | `data/ConnectionMonitor.kt`, `data/ServiceHosts.kt` | Online/offline state, server health and latency; the 30nama domains (API, mirrors, CDNs) that get the browser user agent. |
@@ -71,6 +72,11 @@ The key reaches code as `BuildConfig.PLATFORM_KEY` (see `app/build.gradle.kts`).
 - 30nama headers: `c-api-key`, `c-token` (session), `c-version-number: 1.0.0`, `c-language`.
 - Login is a QR flow: `qrlogin_code` → show the QR of `url` → poll `qrlogin_login(auth_code)` every 5 s until it returns `token`.
 - Episodes, qualities, subtitles and skip markers all come from `stream`, not `single`.
+- Some titles (`options.stream: false`) and new episodes exist only as files from `download`: direct .mkv/.avi links, a flat
+  list for movies and grouped per season (`s1`, `s2`, …) for series. `Repository.stream` merges them in; streams win. They have
+  no `observer` history, skip markers or subtitle files, so progress is local and subtitles come from inside the file.
+- `search` and `archive` are called with `streamonly=false` so download-only titles can be found; unreleased ones
+  (`options.coming_soon`) are filtered out. The home feed and "More Like This" only have streamable titles.
 - `observer` (progress) returns **HTTP 204 with an empty body** on success. Don't treat that as an error.
 - Full `home` (not `home_stream`) also has `top_10` and `new_releases`; filter them on `options.stream`.
 - 30nama only has Persian and English subtitles. German ones come from OpenSubtitles by IMDb id, only when German is turned on, and are re-timed against 30nama's own track.
@@ -85,6 +91,7 @@ There are no unit tests. Verify changes on an emulator (AVD `TV_1080p`) with the
 adb shell am start -n com.seenama.tv/.MainActivity --ez demo true                           # fake data, no account or network
 adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez offline true|false    # simulate losing / regaining the network
 adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --ez toast true            # "new episode" toast
+adb shell am start -f 0x20000000 -n com.seenama.tv/.MainActivity --el open 54546            # open a title's details screen (app must be running)
 adb shell am start -S -n com.seenama.tv/.MainActivity --es probe notification --es params page=1   # call one API action; raw reply logged under tag ApiRaw
 ```
 

@@ -74,6 +74,13 @@ class PlayerViewModel(
     private val _subtitles = MutableStateFlow<Map<String, List<Cue>>>(emptyMap())
     val subtitles: StateFlow<Map<String, List<Cue>>> = _subtitles
 
+    private val _embeddedLanguages = MutableStateFlow<Set<String>>(emptySet())
+    /** Languages of the subtitles inside a download file. */
+    val embeddedLanguages: StateFlow<Set<String>> = _embeddedLanguages
+    private val _embeddedCues = MutableStateFlow<List<androidx.media3.common.text.Cue>>(emptyList())
+    /** What the selected embedded track shows right now: text, or pictures for disc subtitles (PGS). */
+    val embeddedCues: StateFlow<List<androidx.media3.common.text.Cue>> = _embeddedCues
+
     private val _german = MutableStateFlow(GermanSearch.Idle)
     /** German subtitles are looked up online, and only when German is turned on. */
     val german: StateFlow<GermanSearch> = _german
@@ -119,7 +126,9 @@ class PlayerViewModel(
                 if (state == Player.STATE_ENDED) next()
             }
 
-            override fun onTracksChanged(tracks: Tracks) = updateAudioOptions(tracks)
+            override fun onTracksChanged(tracks: Tracks) = onTracks(tracks)
+
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { _embeddedCues.value = cueGroup.cues }
 
             override fun onPlayerError(error: PlaybackException) = recover(error)
         })
@@ -135,6 +144,53 @@ class PlayerViewModel(
         reportedReady = true
         val f = player.videoFormat
         android.util.Log.i("Playback", "ready after ${android.os.SystemClock.elapsedRealtime() - openedAt} ms (prebuffered=$prebuffered) at ${contentStartMs / 1000}s, video ${f?.height}p ${f?.bitrate?.div(1000)}kbps")
+    }
+
+    private fun onTracks(tracks: Tracks) {
+        if (skipUnsupportedDownload(tracks)) return
+        updateAudioOptions(tracks)
+        selectEmbeddedSubtitles()
+    }
+
+    /**
+     * Download files bring their subtitles inside the file (30nama's own subtitle files only exist for
+     * streams). One embedded track can be shown at a time: the first of the chosen languages it has,
+     * else English, else whatever there is, like the stand-in rule for normal subtitles.
+     */
+    private fun selectEmbeddedSubtitles() {
+        val ui = _ui.value as? PlayerUi.Ready ?: return
+        val tracks = if (!ui.episode.isDownload) emptyList() else player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+            .sortedBy { (g, i) -> g.getTrackFormat(i).selectionFlags and C.SELECTION_FLAG_FORCED } // full subtitles before signs-only
+        fun language(t: Pair<Tracks.Group, Int>) = t.first.getTrackFormat(t.second).language?.take(2)
+        _embeddedLanguages.value = tracks.mapNotNullTo(LinkedHashSet(), ::language)
+        val wanted = _subtitleStyle.value.languages
+        val shownAlready = wanted.any { it in _subtitles.value } // e.g. German found online
+        val pick = if (wanted.isEmpty()) null else
+            SubtitleStyle.LANGUAGES.keys.filter { it in wanted }.firstNotNullOfOrNull { l -> tracks.firstOrNull { language(it) == l } }
+                ?: if (shownAlready) null else tracks.firstOrNull { language(it) == "en" } ?: tracks.firstOrNull()
+        if (pick == null) _embeddedCues.value = emptyList()
+        // Setting equal parameters again is a no-op, so this can't loop through onTracksChanged.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pick == null)
+            .apply { pick?.let { (g, i) -> setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)) } }
+            .build()
+    }
+
+    /**
+     * ExoPlayer leaves out a track it has no decoder for (old XviD video, DTS audio) and plays the rest,
+     * i.e. a black screen or silence. For download files, move on to the next file instead.
+     */
+    private fun skipUnsupportedDownload(tracks: Tracks): Boolean {
+        val ui = _ui.value as? PlayerUi.Ready ?: return false
+        val unplayable = listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { tracks.containsType(it) && !tracks.isTypeSupported(it) }
+        if (!unplayable) return false
+        val next = Playback.nextDownload(ui.episode, ui.source) ?: return false
+        android.util.Log.i("Playback", "no decoder for ${ui.source.label}, trying ${next.label}")
+        selectSource(next, "default", persist = false)
+        return true
     }
 
     private var retries = 0
@@ -163,6 +219,10 @@ class PlayerViewModel(
                 // Farsihubz links don't expire; a dead link means trying its next server, if it has one.
                 com.seenama.tv.data.FarsiIds.isFarsi(postId) && (http != null || error.errorCode in SOURCE_ERRORS) -> {
                     val next = ui.episode.sources.getOrNull(ui.episode.sources.indexOf(ui.source) + 1)
+                    if (next != null) selectSource(next, "default", persist = false) else fail()
+                }
+                ui.episode.isDownload && error.errorCode in DOWNLOAD_ERRORS -> {
+                    val next = Playback.nextDownload(ui.episode, ui.source)
                     if (next != null) selectSource(next, "default", persist = false) else fail()
                 }
                 http == 403 || http == 404 || http == 410 -> {
@@ -216,6 +276,12 @@ class PlayerViewModel(
             _ui.value = ready
             _buffering.value = player.playbackState != Player.STATE_READY
             loadSubtitles(w.plan.episode)
+            // Whatever went wrong while pre-buffering happened before this screen was listening.
+            viewModelScope.launch {
+                delay(1) // let construction finish: load() runs from init
+                val error = player.playerError
+                if (error != null) recover(error) else onTracks(player.currentTracks)
+            }
             return
         }
         viewModelScope.launch {
@@ -302,7 +368,7 @@ class PlayerViewModel(
     /** Switch quality / audio channels, keeping the position. */
     fun selectSource(source: Source, audio: String, persist: Boolean = true) {
         val ui = _ui.value as? PlayerUi.Ready ?: return
-        if (persist && !com.seenama.tv.data.FarsiIds.isFarsi(postId)) {
+        if (persist && !ui.episode.isDownload && !com.seenama.tv.data.FarsiIds.isFarsi(postId)) {
             prefs.quality = source.label
             prefs.qualityChosen = true
             prefs.audioChannels = audio
@@ -326,6 +392,7 @@ class PlayerViewModel(
     fun updateSubtitleStyle(style: SubtitleStyle) {
         _subtitleStyle.value = style
         style.save(prefs)
+        selectEmbeddedSubtitles()
         if ("de" in style.languages) (_ui.value as? PlayerUi.Ready)?.let { findGerman(it.episode) }
     }
 
@@ -362,12 +429,12 @@ class PlayerViewModel(
         germanJob = viewModelScope.launch {
             subtitleJob?.join() // the timing reference
             val own = _subtitles.value
-            if ("de" in own) { _german.value = GermanSearch.Found; return@launch }
+            if ("de" in own || "de" in _embeddedLanguages.value) { _german.value = GermanSearch.Found; return@launch }
             _german.value = try {
                 val imdbId = repo.details(postId).title.imdbId
                 val number = e.episode ?: e.episodeNumber
                 val cues = imdbId?.let { app.germanSubtitles.find(it, e.season, number, own["en"] ?: own["fa"]) }
-                if (cues != null) _subtitles.value = own + ("de" to cues)
+                if (cues != null) { _subtitles.value = own + ("de" to cues); selectEmbeddedSubtitles() }
                 if (cues != null) GermanSearch.Found else GermanSearch.NotFound
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
@@ -417,6 +484,11 @@ class PlayerViewModel(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        )
+
+        private val DOWNLOAD_ERRORS = DECODER_ERRORS + setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         )
 
         fun factory(postId: Long, free: Boolean, fileId: Long): ViewModelProvider.Factory = viewModelFactory {

@@ -41,6 +41,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     /** Debug builds only: serve fake data (see DevHooks). Must be set before [http] is first used. */
     var demoMode = false
+    /** Debug builds only: title whose details screen should open (`--el open <id>`). */
+    val debugOpen = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()

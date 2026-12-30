@@ -433,19 +433,80 @@ class Repository(
     suspend fun stream(id: Long, free: Boolean, fresh: Boolean = false): StreamInfo {
         if (FarsiIds.isFarsi(id)) return farsi.stream(id, fresh)
         if (!fresh) streamCache[id]?.let { (at, s) -> if (System.currentTimeMillis() - at < 3 * 60_000) return s }
-        val r = api.result("stream", mapOf("post_id" to id, "free_stream" to free))
-        val s = StreamInfo.parse(r)?.takeIf { it.episodes.isNotEmpty() } ?: throw ApiException("no stream", retryable = false)
+        val s = fetchStream(id, free)
         streamCache.put(id, System.currentTimeMillis() to s)
         return s
     }
 
-    suspend fun search(query: String, page: Int): Page<Title> = paged("search:$query:$page") {
-        api.result("search", mapOf("query" to query, "streamonly" to true, "page" to page))
+    /** The streams, plus whatever 30nama only offers as download files (see [Downloads]). */
+    private suspend fun fetchStream(id: Long, free: Boolean): StreamInfo = coroutineScope {
+        val known = detailsCache[id]?.title ?: titleIndex[id]
+        // Most movies have a stream and need nothing else, so only ask up front when it may matter.
+        val early = if (known == null || known.isSeries || !known.streamable) async { downloads(id) } else null
+        val streamed = try {
+            StreamInfo.parse(api.result("stream", mapOf("post_id" to id, "free_stream" to free)))?.takeIf { it.episodes.isNotEmpty() }
+        } catch (e: ApiException) {
+            if (e.retryable) throw e // the network, not a missing stream
+            null
+        }
+        when {
+            streamed == null -> {
+                val files = (if (early != null) early.await() else downloads(id)).ifEmpty { throw ApiException("no stream", retryable = false) }
+                val t = known ?: details(id).title
+                StreamInfo(id, t.displayTitle, t.cover, files, resumeFileId = null, resumeSec = 0)
+            }
+            // Some series "stream" a single unnumbered clip while the episodes are only downloads.
+            known?.isSeries == true && !streamed.isSeries && early != null ->
+                kotlinx.coroutines.withTimeoutOrNull(8_000) { early.await() }?.filter { it.number != null }?.takeIf { it.isNotEmpty() }
+                    ?.let { streamed.copy(episodes = it) } ?: streamed.also { early.cancel() }
+            streamed.isSeries && early != null ->
+                // Never hold up a working stream for long.
+                kotlinx.coroutines.withTimeoutOrNull(8_000) { early.await() }?.let(streamed::withDownloads)
+                    ?: streamed.also { early.cancel() }
+            else -> streamed.also { early?.cancel() }
+        }
     }
 
-    suspend fun archive(slug: String, page: Int, sort: SortOrder): Page<Title> =
-        if (slug.startsWith("farsi:")) farsiPage(slug, page) else paged("archive:$slug:$page:${sort.key}") {
-        api.result("archive", mapOf("slugs" to listOf(slug), "streamonly" to true, "page" to page, "orderby" to sort.key, "order" to "DESC"))
+    // Off the main thread: long-running shows return several MB.
+    private suspend fun downloads(id: Long): List<Episode> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (!isLoggedIn) return@withContext emptyList()
+        try {
+            Downloads.parse(api.result("download", mapOf("post_id" to id)))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Repository", "no download list for $id: ${e.message}")
+            emptyList()
+        }
+    }
+
+    suspend fun search(query: String, page: Int): Page<Title> = playable(page) { p ->
+        paged("search:$query:$p") { api.result("search", mapOf("query" to query, "streamonly" to false, "page" to p)) }
+    }
+
+    suspend fun archive(slug: String, page: Int, sort: SortOrder): Page<Title> {
+        if (slug.startsWith("farsi:")) return farsiPage(slug, page)
+        // Nearly everything under Coming Soon has no file at all yet.
+        val streamOnly = slug == "coming-soon"
+        return playable(page) { p ->
+            paged("archive:$slug:$p:${sort.key}") {
+                api.result("archive", mapOf("slugs" to listOf(slug), "streamonly" to streamOnly, "page" to p, "orderby" to sort.key, "order" to "DESC"))
+            }
+        }
+    }
+
+    /**
+     * Lists include download-only titles, which play from their files, but not unreleased ones. A page
+     * with nothing else on it is skipped (an empty page would read as the end of the list).
+     */
+    private suspend fun playable(page: Int, fetch: suspend (Int) -> Page<Title>): Page<Title> {
+        var result = fetch(page)
+        repeat(8) {
+            val items = result.items.filterNot { it.comingSoon && !it.streamable }
+            if (items.isNotEmpty() || result.isLast) return result.copy(items = items)
+            result = fetch(result.page + 1)
+        }
+        return result.copy(items = result.items.filterNot { it.comingSoon && !it.streamable })
     }
 
     // ---- Farsihubz ----
@@ -478,11 +539,12 @@ class Repository(
     suspend fun reportProgress(postId: Long, episode: Episode, positionMs: Long, durationMs: Long) {
         if (positionMs <= 0 || durationMs <= 0) return
         recordProgress(WatchProgress(postId, episode.fileId, episode.season, episode.episode ?: episode.episodeNumber, positionMs, durationMs, System.currentTimeMillis()))
-        sendProgress(postId, episode.fileId, episode.token, positionMs / 1000, durationMs / 1000)
+        sendProgress(postId, episode, positionMs / 1000, durationMs / 1000)
     }
 
-    private suspend fun sendProgress(postId: Long, fileId: Long, token: String?, timeSec: Long, durationSec: Long) {
-        if (FarsiIds.isFarsi(postId)) return // no server-side history; recorded locally only
+    private suspend fun sendProgress(postId: Long, episode: Episode, timeSec: Long, durationSec: Long) {
+        if (FarsiIds.isFarsi(postId) || episode.isDownload) return // no server-side history; recorded locally only
+        val fileId = episode.fileId
         val u = _user.value ?: return
         if (!u.allowedToStream || timeSec <= 0) return
         // Pause + back + screen close can all report the same position within a second.
@@ -491,7 +553,7 @@ class Repository(
         runCatching {
             api.call(
                 "observer",
-                mapOf("post_id" to postId, "file_id" to fileId, "user_id" to u.id, "time" to timeSec, "duration" to durationSec, "token" to token),
+                mapOf("post_id" to postId, "file_id" to fileId, "user_id" to u.id, "time" to timeSec, "duration" to durationSec, "token" to episode.token),
                 retries = 1,
             )
         }
@@ -504,7 +566,7 @@ class Repository(
         }
         streamCache.remove(postId) // its resume info is now stale
         scope.launch {
-            sendProgress(postId, episode.fileId, episode.token, positionMs / 1000, durationMs / 1000)
+            sendProgress(postId, episode, positionMs / 1000, durationMs / 1000)
             if (detailsCache[postId] == null && titleIndex[postId] == null) runCatching { details(postId) }.onSuccess { mergeContinueWatching() }
             runCatching { refreshContinueWatching() }
             runCatching { buildPersonalRows() }

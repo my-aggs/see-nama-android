@@ -120,6 +120,7 @@ fun LandscapeCard(
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary, maxLines = 1)
             }
             if (title.showFreeBadge) FreeBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+            if (title.isDownloadOnly) DownloadBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
             RatingChips(title, Modifier.align(Alignment.TopStart).padding(6.dp), small = true, max = 2)
             if (progress != null && progress > 0f) {
                 // Netflix's red "watched so far" bar along the bottom edge.
@@ -178,6 +179,7 @@ fun PosterCard(
         Box(Modifier.fillMaxSize()) {
             SizedImage(title.poster ?: title.cover, width, height, Modifier.fillMaxSize())
             if (title.showFreeBadge) FreeBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+            if (title.isDownloadOnly) DownloadBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
             RatingChips(title, Modifier.align(Alignment.BottomStart).padding(6.dp), small = true, max = if (width < 160.dp) 2 else 3)
         }
     }
@@ -209,12 +211,19 @@ fun SlugCard(slug: Slug, onClick: () -> Unit, modifier: Modifier = Modifier, wid
 }
 
 @Composable
-fun FreeBadge(modifier: Modifier = Modifier) {
+fun FreeBadge(modifier: Modifier = Modifier) = Badge("FREE", Palette.Red, modifier)
+
+/** Titles and episodes without a stream, which play from their download files. */
+@Composable
+fun DownloadBadge(modifier: Modifier = Modifier) = Badge("DOWNLOAD", Color(0xFF2F5FA8), modifier)
+
+@Composable
+private fun Badge(text: String, color: Color, modifier: Modifier) {
     Text(
-        "FREE",
+        text,
         style = MaterialTheme.typography.labelSmall,
         color = Color.White,
-        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(Palette.Red).padding(horizontal = 6.dp, vertical = 1.dp),
+        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(color).padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
 
@@ -231,6 +240,7 @@ fun MetaLine(title: Title, modifier: Modifier = Modifier, showRatings: Boolean =
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(parts.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = Palette.TextSecondary)
+        if (title.isDownloadOnly) DownloadBadge(Modifier.padding(start = 12.dp))
         if (showRatings) RatingChips(title, Modifier.padding(start = 12.dp))
     }
 }

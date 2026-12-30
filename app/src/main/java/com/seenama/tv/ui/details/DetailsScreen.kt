@@ -339,6 +339,7 @@ private fun EpisodeCard(e: Episode, meta: EpisodeMeta?, art: String?, progress: 
                     color = Color.White,
                     modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
                 )
+                if (e.isDownload) com.seenama.tv.ui.components.DownloadBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 meta?.runtimeMin?.let {
                     Text("${it}m", style = MaterialTheme.typography.labelMedium, color = Color.White,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp))

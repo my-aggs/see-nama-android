@@ -37,6 +37,7 @@ object DevHooks {
         val req = chain.request()
         val url = req.url
         val body: String? = when {
+            url.host == "demo.local" && url.encodedPath.endsWith(".mkv") -> "not a video"
             url.host == "demo.local" && url.encodedPath.endsWith(".vtt") -> vtt(url.encodedPath.contains("fa"))
             url.encodedPath.contains("/action/") -> action(url.pathSegments.last(), formParams(req))
             url.encodedPath.endsWith("sdk-endpoint.json") -> """[{"location":"WORLD","host":"https://demo.api/api/v2"}]"""
@@ -89,11 +90,29 @@ object DevHooks {
                    "poster":{"webp":{"large":"https://picsum.photos/seed/p$id/400/600"}}},
           "score":{"imdb":{"score":${(70 + id % 25) / 10.0},"link":"https://www.imdb.com/title/${imdbIds[id % names.size]}/"},"30nama":{"score":${(75 + id % 20) / 10.0}}},
           "info":{"year":"${2010 + id % 15}","time":{"default":${90 + id % 60}},"age":"+${if (id % 2 == 0) 13 else 17}","seasons":${if (series) 2 else 0}},
-          "options":{"free_stream":${id % 7 == 0}},
+          "options":{"free_stream":${id % 7 == 0},"stream":${!downloadOnly(id)}},
           "genre":[{"name":"Drama","slug":"drama"},{"name":"Sci-Fi","slug":"sci-fi"},{"name":"Thriller","slug":"thriller"}],
           "crew":{"director":[{"name":"Denis Villeneuve"}]},
           "cast":[{"name":"Timothée Chalamet","as":"Paul","image":"https://picsum.photos/seed/a$id/200/200"},{"name":"Zendaya","as":"Chani","image":"https://picsum.photos/seed/b$id/200/200"}],
           "country":[{"name":"United States"}],"language":[{"name":"English"}]}"""
+    }
+
+    /** Movies that have download files but no stream. */
+    private fun downloadOnly(id: Int) = id % 3 != 0 && id % 5 == 1
+
+    private const val MKV = "https://storage.googleapis.com/exoplayer-test-media-1/mkv/android-screens-lavf-56.36.100-aac-avc-main-1280x720.mkv"
+
+    /** Series: season 2 has two episodes more than [stream]. The first file of each is broken, to exercise the fallback. */
+    private fun download(id: Int): String {
+        val broken = "https://demo.local/broken.mkv"
+        fun entry(quality: String, size: String, rest: String) = """{"id":"1","quality":"$quality","size":"$size","encoder":"30nama","tags":[],"part":null,$rest}"""
+        return ok(if (id % 3 == 0) {
+            fun links(url: String) = "\"season\":\"2\",\"season_int\":2,\"link\":[" + (20..26).joinToString(",") { """{"id":"$it","episode":"$it","dl":"$url"}""" } + "]"
+            """{"is_series":true,"seasons":2,"download":{"s2":[${entry("WEB-DL 1080p", "3 GB", links(broken))},${entry("WEB-DL 720p", "1 GB", links(MKV))}]}}"""
+        } else {
+            """{"download":[${entry("x265 WEB-DL 2160p", "9 GB", "\"dl\":\"$MKV\"")},${entry("BrRip 1080p", "1.10 GB", "\"dl\":\"$broken\"")},
+              ${entry("BrRip 720p", "610.60 MB", "\"dl\":\"$MKV\"")},${entry("DVDRip", "700 MB", "\"resolution\":\"720x544\",\"dl\":\"$MKV\"")}]}"""
+        })
     }
 
     private fun posts(from: Int, n: Int) = (from until from + n).joinToString(",") { post(it) }
@@ -117,7 +136,8 @@ object DevHooks {
         }
         "qrlogin_code" -> { polls = 0; ok("""{"code":"ABCD12","url":"https://30nama.com/auth/ABCD12"}""") }
         "qrlogin_login" -> if (++polls >= 2) ok("""{"token":"demo-session"}""") else """{"success":false,"result":null}"""
-        "stream" -> stream(p["post_id"]?.toIntOrNull() ?: 1)
+        "stream" -> (p["post_id"]?.toIntOrNull() ?: 1).let { if (downloadOnly(it)) """{"success":false,"result":null}""" else stream(it) }
+        "download" -> download(p["post_id"]?.toIntOrNull() ?: 1)
         else -> ok("{}")
     }
 

@@ -17,6 +17,7 @@ import com.seenama.tv.player.PlayerScreen
 import com.seenama.tv.ui.browse.ArchiveScreen
 import com.seenama.tv.ui.details.DetailsScreen
 import com.seenama.tv.ui.login.LoginScreen
+import com.seenama.tv.app
 import com.seenama.tv.ui.main.MainScreen
 import com.seenama.tv.ui.splash.SplashScreen
 
@@ -46,6 +47,10 @@ class Nav(private val c: NavHostController) {
 fun AppNav() {
     val controller = rememberNavController()
     val nav = Nav(controller)
+    if (com.seenama.tv.BuildConfig.DEBUG) {
+        val app = androidx.compose.ui.platform.LocalContext.current.app
+        androidx.compose.runtime.LaunchedEffect(Unit) { app.debugOpen.collect(nav::details) }
+    }
     val fade = tween<Float>(220)
     NavHost(
         navController = controller,

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -286,6 +288,7 @@ private fun PlayerContent(s: PlayerUi.Ready, vm: PlayerViewModel, nav: Nav) {
         }
 
         SubtitleOverlay(subs, subStyle, german == GermanSearch.Searching, position, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 170.dp else 56.dp))
+        if (s.episode.isDownload) EmbeddedSubtitles(vm, subStyle, lifted = controls, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 170.dp else 56.dp))
 
 
         // Controls
@@ -525,7 +528,37 @@ private fun SubtitleOverlay(subs: Map<String, List<Cue>>, style: SubtitleStyle, 
         findingGerman && "de" in style.languages -> emptyList()
         else -> listOfNotNull(subs["en"] ?: subs.values.firstOrNull())
     }
-    val lines = tracks.mapNotNull { it.at(posMs)?.text }
+    SubtitleLines(tracks.mapNotNull { it.at(posMs)?.text }, style, modifier)
+}
+
+/** Subtitles from inside a download file. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun EmbeddedSubtitles(vm: PlayerViewModel, style: SubtitleStyle, lifted: Boolean, textModifier: Modifier) {
+    val cues by vm.embeddedCues.collectAsStateWithLifecycle()
+    if (cues.isEmpty()) return
+    SubtitleLines(cues.mapNotNull { c -> c.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } }, style, textModifier)
+    // Disc subtitles are pictures with their own place on the screen, given as fractions of it.
+    val pictures = cues.filter { it.bitmap != null && it.size > 0 }
+    if (pictures.isNotEmpty()) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        pictures.forEach { c ->
+            val image = remember(c.bitmap) { c.bitmap!!.asImageBitmap() }
+            val w = maxWidth * c.size
+            val h = if (c.bitmapHeight > 0) maxHeight * c.bitmapHeight else w * image.height.toFloat() / image.width
+            androidx.compose.foundation.Image(
+                image, null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                modifier = Modifier.offset(
+                    maxWidth * c.position,
+                    // Bottom subtitles make room for the controls.
+                    if (lifted && c.line > 0.5f) minOf(maxHeight * c.line, maxHeight - 170.dp - h) else maxHeight * c.line,
+                ).size(w, h),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubtitleLines(lines: List<String>, style: SubtitleStyle, modifier: Modifier) {
     if (lines.isEmpty()) return
     val color = if (style.color == "yellow") Color(0xFFFFE14D) else Color.White
     val bg = when (style.background) {
@@ -666,6 +699,7 @@ private fun AudioSubsPanel(s: PlayerUi.Ready, vm: PlayerViewModel) {
     val audio by vm.audioOptions.collectAsStateWithLifecycle()
     val selectedAudio by vm.selectedAudio.collectAsStateWithLifecycle()
     val subs by vm.subtitles.collectAsStateWithLifecycle()
+    val embedded by vm.embeddedLanguages.collectAsStateWithLifecycle()
     val style by vm.subtitleStyle.collectAsStateWithLifecycle()
     val german by vm.german.collectAsStateWithLifecycle()
     val fr = rememberPanelFocus()
@@ -690,8 +724,8 @@ private fun AudioSubsPanel(s: PlayerUi.Ready, vm: PlayerViewModel) {
             // Each language is a separate switch, so several can be shown at once.
             val langs = buildList {
                 add("none" to "Off")
-                if ("fa" in subs) add("fa" to "Persian")
-                if ("en" in subs) add("en" to "English")
+                if ("fa" in subs || "fa" in embedded) add("fa" to "Persian")
+                if ("en" in subs || "en" in embedded) add("en" to "English")
                 add("de" to when (german) {
                     GermanSearch.Searching -> "German (searching…)"
                     GermanSearch.NotFound -> "German (not available)"

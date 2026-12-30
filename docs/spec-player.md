@@ -8,3 +8,4 @@
 - Subtitles: VTT, fa / en / hybrid / none; size 40 default, white/yellow, bg black/semi/none.
 - Audio tracks via player tracks (dub languages).
 - vast2: optional VAST preroll ad.
+- download(post_id) (login required) -> movies: result.download[] {id, quality, size, resolution, encoder, tags[], part, persian_subtitle, dl, mediainfo}; series: result.{seasons[], total_seasons, download{s1[], s2[], ..}} entries {season_int, first_episode, last_episode, quality, size, encoder, tags[], link[{id, episode, dl}]}. `dl` is a direct .mkv/.avi link.

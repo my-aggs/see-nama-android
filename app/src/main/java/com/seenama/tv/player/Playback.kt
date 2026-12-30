@@ -50,10 +50,17 @@ data class PlaybackPlan(
 class ExternalVideo(val url: String) : Exception("external video")
 
 object Playback {
-    /** 30nama streams are HLS; Farsihubz movies are plain MP4 files and its live channels HLS. */
-    fun mimeType(url: String): String {
+    /**
+     * 30nama streams are HLS; Farsihubz movies are plain MP4 files and its live channels HLS.
+     * Null for 30nama's download files (.mkv, .avi): ExoPlayer detects those from their content.
+     */
+    fun mimeType(url: String): String? {
         val path = url.substringBefore('?').lowercase()
-        return if (path.endsWith(".mp4") || path.endsWith(".m4v")) MimeTypes.VIDEO_MP4 else MimeTypes.APPLICATION_M3U8
+        return when (path.substringAfterLast('.')) {
+            "mp4", "m4v" -> MimeTypes.VIDEO_MP4
+            "mkv", "avi", "webm", "ts" -> null
+            else -> MimeTypes.APPLICATION_M3U8
+        }
     }
 
     /**
@@ -88,17 +95,19 @@ object Playback {
         val resumeFile = local?.fileId ?: stream.resumeFileId
         val resumeMs = local?.positionMs ?: (stream.resumeSec * 1000)
         val eps = stream.episodes
+        // A file's id changes when a download-only episode becomes a stream, so also match by number.
+        val resumed = eps.firstOrNull { it.fileId == resumeFile }
+            ?: local?.let { l -> eps.firstOrNull { it.season == l.season && it.number == l.episode } }
         var episode: Episode
         var start: Long
         if (requestedFileId > 0) {
             episode = eps.firstOrNull { it.fileId == requestedFileId } ?: eps.first()
-            start = if (episode.fileId == resumeFile) resumeMs else 0L
+            start = if (episode == resumed) resumeMs else 0L
         } else {
-            val resumed = eps.firstOrNull { it.fileId == resumeFile }
             episode = resumed ?: eps.first()
             start = if (resumed != null) resumeMs else 0L
         }
-        val finished = (local != null && local.fileId == episode.fileId && local.isFinished) ||
+        val finished = (local != null && episode == resumed && local.isFinished) ||
             (episode.creditsMs != null && start >= episode.creditsMs)
         if (finished && start > 0) {
             val next = eps.getOrNull(eps.indexOf(episode) + 1)
@@ -113,6 +122,7 @@ object Playback {
         if (e.sources.isEmpty()) return Source("Auto", emptyMap()) to "default" // filled in by resolve()
         val source = e.sources.firstOrNull { it.label.equals(prefs.quality, true) }
             ?: e.sources.firstOrNull { it.label.equals("Auto", true) }
+            ?: e.sources.firstOrNull { it.label.startsWith("${prefs.quality} ") } // download files: "720p · x265 · …"
             ?: e.sources.first()
         val audio = prefs.audioChannels.takeIf { it in source.byAudio } ?: "default"
         return source to (if (audio in source.byAudio) audio else source.byAudio.keys.first())
@@ -127,9 +137,15 @@ object Playback {
     @OptIn(UnstableApi::class)
     class WarmableLoadControl(private val d: androidx.media3.exoplayer.DefaultLoadControl) : androidx.media3.exoplayer.LoadControl {
         @Volatile var warmOnly = false
+        private val maxBufferBytes = Runtime.getRuntime().maxMemory() / 3
 
         override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
-            if (warmOnly && parameters.bufferedDurationUs >= 10_000_000) false else d.shouldContinueLoading(parameters)
+            when {
+                warmOnly && parameters.bufferedDurationUs >= 10_000_000 -> false
+                // Download files can be several times heavier than streams; two minutes of one could exhaust the heap.
+                parameters.bufferedDurationUs >= 5_000_000 && d.allocator.totalBytesAllocated >= maxBufferBytes -> false
+                else -> d.shouldContinueLoading(parameters)
+            }
 
         override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) = d.onPrepared(playerId)
         override fun onTracksSelected(
@@ -197,6 +213,10 @@ object Playback {
         meter ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app)
             .setInitialBitrateEstimate(1_200_000)
             .build().also { meter = it }
+
+    /** The next file to try when a download file can't be played on this device. */
+    fun nextDownload(e: Episode, current: Source): Source? =
+        if (e.isDownload) e.sources.getOrNull(e.sources.indexOf(current) + 1) else null
 
     /** Next lower fixed resolution for decoder-error fallback ("Auto" → 720p, 1080p → 720p, …). */
     fun lowerSource(e: Episode, current: Source): Source? {

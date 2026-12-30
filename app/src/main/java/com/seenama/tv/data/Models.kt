@@ -36,6 +36,7 @@ data class Title(
     val myAnimeList: Double? = null,
     /** False for download-only titles (the API mixes them into some lists). */
     val streamable: Boolean = true,
+    val comingSoon: Boolean = false,
     /** "series" / "movie" / "anime" (options.title_type). */
     val titleType: String? = null,
     val airStatus: String? = null,
@@ -45,6 +46,9 @@ data class Title(
 ) {
     /** Farsihubz titles are free; the FREE badge is only meaningful on 30nama titles. */
     val showFreeBadge: Boolean get() = freeStream && !FarsiIds.isFarsi(id)
+
+    /** Has no stream; plays from its download files (see [Downloads]). */
+    val isDownloadOnly: Boolean get() = !streamable && !comingSoon && !freeStream
 
     /** English title; the API appends the year ("Dune 2021"), which the metadata line already shows. */
     val displayTitle: String get() = (titleEn?.removeSuffix(" $year")?.trim() ?: titleFa) ?: ""
@@ -88,6 +92,7 @@ data class Title(
                 metacritic = score.path("metacritic.score").int()?.takeIf { it > 0 },
                 myAnimeList = score.path("myanimelist.score").double()?.takeIf { it > 0 },
                 streamable = j.path("options.stream").let { it == null || it.bool() },
+                comingSoon = j.path("options.coming_soon").bool(),
                 titleType = j.firstStr("options.title_type"),
                 airStatus = j.firstStr("air.air_status"),
                 network = j["network"].arr().firstOrNull().str(),
@@ -207,7 +212,11 @@ data class Episode(
     /** Farsihubz: the episode's page, where its video link is read from just before playing. */
     val pageUrl: String? = null,
     val thumb: String? = null,
-)
+    /** Played from 30nama's download files (see [Downloads]); each source is one file. */
+    val isDownload: Boolean = false,
+) {
+    val number: Int? get() = episode ?: episodeNumber
+}
 
 /** One quality ladder entry; [byAudio] maps "default" / "2ch" / "6ch" to an m3u8 URL. */
 @Immutable
