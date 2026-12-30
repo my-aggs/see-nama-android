@@ -4,10 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
@@ -56,7 +57,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** App shell: navigation plus the global overlays (connection banner, notification toast). */
+/** App shell: navigation plus the global overlays (connection icon, notification toast). */
 @Composable
 fun AppRoot() {
     val app = LocalContext.current.app
@@ -79,15 +80,16 @@ fun AppRoot() {
     val reconnects by app.connection.reconnects.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         androidx.compose.runtime.CompositionLocalProvider(com.seenama.tv.ui.components.LocalReconnects provides reconnects) { AppNav() }
-        ConnectionBanner(Modifier.align(Alignment.TopCenter))
+        ConnectionIcon(Modifier.align(Alignment.TopEnd))
         NotificationToast(Modifier.align(Alignment.TopEnd))
     }
 }
 
 private enum class BannerKind { Offline, ServerDown, Slow, BackOnline }
 
+/** Connection trouble, and its end, as a small round icon in the top right corner. */
 @Composable
-private fun ConnectionBanner(modifier: Modifier) {
+private fun ConnectionIcon(modifier: Modifier) {
     val app = LocalContext.current.app
     val state by app.connection.state.collectAsStateWithLifecycle()
     var banner by remember { mutableStateOf<BannerKind?>(null) }
@@ -101,11 +103,7 @@ private fun ConnectionBanner(modifier: Modifier) {
                 delay(2500)
                 banner = BannerKind.ServerDown; wasDown = true
             }
-            wasDown -> {
-                banner = BannerKind.BackOnline; wasDown = false
-                delay(3000)
-                banner = null
-            }
+            wasDown -> { banner = BannerKind.BackOnline; wasDown = false }
             state.health == ServerHealth.Degraded -> {
                 delay(4000)
                 banner = BannerKind.Slow
@@ -116,26 +114,28 @@ private fun ConnectionBanner(modifier: Modifier) {
         }
     }
 
+    // What to show while fading out, when [banner] is already null.
+    var last by remember { mutableStateOf(BannerKind.BackOnline) }
+    LaunchedEffect(banner) {
+        banner?.let { last = it }
+        // Timed here, not above: the health often changes again right after reconnecting, which restarts that effect.
+        if (banner == BannerKind.BackOnline) { delay(3000); banner = null }
+    }
+
     AnimatedVisibility(
         banner != null,
-        modifier = modifier.padding(top = 20.dp),
-        enter = slideInVertically(tween(250)) { -it } + fadeIn(tween(250)),
-        exit = slideOutVertically(tween(250)) { -it } + fadeOut(tween(250)),
+        modifier = modifier.padding(top = 20.dp, end = 20.dp),
+        enter = scaleIn(tween(250), initialScale = 0.6f) + fadeIn(tween(250)),
+        exit = scaleOut(tween(250), targetScale = 0.6f) + fadeOut(tween(250)),
     ) {
-        val kind = banner ?: BannerKind.BackOnline
-        val (icon, color, text) = when (kind) {
-            BannerKind.Offline -> Triple(Icons.Default.CloudOff, Palette.Red, "No internet connection. We'll reconnect automatically.")
-            BannerKind.ServerDown -> Triple(Icons.Default.SignalWifiStatusbarConnectedNoInternet4, Palette.Red, "Can't reach 30nama right now. Trying other servers…")
-            BannerKind.Slow -> Triple(Icons.Default.Wifi, Color(0xFFF5A524), "Slow connection to the server")
-            BannerKind.BackOnline -> Triple(Icons.Default.Wifi, Palette.Match, "You're back online")
+        val (icon, color, text) = when (banner ?: last) {
+            BannerKind.Offline -> Triple(Icons.Default.CloudOff, Palette.Red, "No internet connection")
+            BannerKind.ServerDown -> Triple(Icons.Default.SignalWifiStatusbarConnectedNoInternet4, Palette.Red, "Can't reach 30nama")
+            BannerKind.Slow -> Triple(Icons.Default.Wifi, Color(0xFFF5A524), "Slow connection")
+            BannerKind.BackOnline -> Triple(Icons.Default.Wifi, Palette.Match, "Back online")
         }
-        Row(
-            Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xF2232323)).padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, color = Color.White)
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xF2232323)), contentAlignment = Alignment.Center) {
+            Icon(icon, text, tint = color, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -153,7 +153,7 @@ private fun NotificationToast(modifier: Modifier) {
     }
     AnimatedVisibility(
         current != null,
-        modifier = modifier.padding(top = 32.dp, end = 40.dp),
+        modifier = modifier.padding(top = 68.dp, end = 40.dp),
         enter = slideInHorizontally(tween(300)) { it } + fadeIn(tween(300)),
         exit = slideOutHorizontally(tween(250)) { it } + fadeOut(tween(250)),
     ) {
